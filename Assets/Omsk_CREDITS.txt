@@ -1,0 +1,26 @@
+?????????? ????? (Wikimedia Commons):
+
+File:Leningradsky bridge in Omsk.jpg
+  author: G0rn
+  license: CC BY 3.0
+  source: https://commons.wikimedia.org/wiki/File%3ALeningradsky_bridge_in_Omsk.jpg
+
+File:Irtysh River from the Leningradsky bridge in Omsk.JPG
+  author: G0rn
+  license: CC BY 3.0
+  source: https://commons.wikimedia.org/wiki/File%3AIrtysh_River_from_the_Leningradsky_bridge_in_Omsk.JPG
+
+File:Irtish v Omsk.JPG
+  author: Petar Milošević
+  license: CC BY-SA 3.0
+  source: https://commons.wikimedia.org/wiki/File%3AIrtish_v_Omsk.JPG
+
+File:Omsk city 01.jpg
+  author: Ninaras
+  license: CC BY 4.0
+  source: https://commons.wikimedia.org/wiki/File%3AOmsk_city_01.jpg
+
+File:Om River, Omsk, Siberia, Russia - 45475954112.jpg
+  author: BalkanPhotos
+  license: CC BY-SA 2.0
+  source: https://commons.wikimedia.org/wiki/File%3AOm_River%2C_Omsk%2C_Siberia%2C_Russia_-_45475954112.jpg
