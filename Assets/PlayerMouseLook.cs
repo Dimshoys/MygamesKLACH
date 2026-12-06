@@ -3,13 +3,14 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
-// Вращение игрока и камеры мышью (ПКМ), подъём камеры колесом/Space.
+// Вращение игрока и камеры мышью (ПКМ). Пробел больше ничего не поднимает.
 public class PlayerMouseLook : MonoBehaviour
 {
     public Transform cameraTransform;
     public float sensitivity = 0.15f;
     public float minPitch = -80f;
     public float maxPitch = 80f;
+    public float maxCameraLift = 14f;
 
     private float pitch = 0f;
     private Vector3 cameraBasePosition;
@@ -26,32 +27,18 @@ public class PlayerMouseLook : MonoBehaviour
             heightInitialized = true;
         }
 
-        // Подъём/опускание камеры: колесо мыши, Space — вверх, Ctrl/C — вниз
+        // Высота камеры — только колесом мыши
         float scroll = 0f;
-        bool raise = false;
-        bool lower = false;
 #if ENABLE_INPUT_SYSTEM
         var mouse = Mouse.current;
         if (mouse != null) scroll = mouse.scroll.ReadValue().y;
-        var keyboard = Keyboard.current;
-        if (keyboard != null)
-        {
-            raise = keyboard.spaceKey.isPressed;
-            lower = keyboard.leftCtrlKey.isPressed || keyboard.cKey.isPressed;
-        }
 #else
         scroll = Input.mouseScrollDelta.y * 120f;
-        raise = Input.GetKey(KeyCode.Space);
-        lower = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.C);
 #endif
-
         if (Mathf.Abs(scroll) > 0.01f)
         {
-            cameraHeight = Mathf.Clamp(cameraHeight + scroll * 0.01f, 0f, 14f);
+            cameraHeight = Mathf.Clamp(cameraHeight + scroll * 0.01f, 0f, maxCameraLift);
         }
-        if (raise) cameraHeight = Mathf.Min(14f, cameraHeight + 6f * Time.deltaTime);
-        if (lower) cameraHeight = Mathf.Max(0f, cameraHeight - 6f * Time.deltaTime);
-
         cameraTransform.localPosition = cameraBasePosition + Vector3.up * cameraHeight;
 
 #if ENABLE_INPUT_SYSTEM

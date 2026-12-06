@@ -9,10 +9,14 @@ using UnityEngine.InputSystem.UI;
 // "Иртыш: Зимняя рыбалка" — один скрипт создаёт всю сцену и UI.
 public partial class IrtyshGame : MonoBehaviour
 {
-    private const int TargetFish = 5;
-    private const float MinHit = 0.45f;
-    private const float MaxHit = 0.55f;
+    private const int TargetFish = 15;
+    private const float MinHit = 0.35f;
+    private const float MaxHit = 0.8f;
     private const float SliderSpeed = 0.4f;
+
+    // Стартовый лагерь у лунки.
+    private static readonly Vector3 SpawnPosition = new Vector3(-62f, 1f, 2f);
+    private const float SpawnYaw = 170f;
 
     private Transform player;
     private bool isJumping;
@@ -34,7 +38,16 @@ public partial class IrtyshGame : MonoBehaviour
         QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
         CreateLight();
         CreateIceFloor();
+        CreateIceHole();
+        CreateShopKiosk();
         CreateEmbankments();
+        CreateOmskArchitecture();
+        CreateRiverPort();
+        CreateOmMouth();
+        CreateKhotsenko();
+        CreateSnowfall();
+        CreateTents();
+        CreateSpawnCamp();
         CreateBridge();
         CreateOmskBackdrop();
         CreateClouds();
@@ -42,6 +55,8 @@ public partial class IrtyshGame : MonoBehaviour
         CreateCamera();
         EnsureEventSystem();
         BuildUI();
+        CreateFishingRig();
+        BuildMenu();
 
         // Убираем пост-обработку (bloom и т.п.) — меньше бликов
         var globalVolume = GameObject.Find("Global Volume");
@@ -50,24 +65,25 @@ public partial class IrtyshGame : MonoBehaviour
 
     private void Update()
     {
-        if (slider == null || gameWon) return;
+        UpdateMenu();
+        if (menuOpen) return;
 
-        slider.value = Mathf.PingPong(Time.time * SliderSpeed, 1.0f);
+        UpdateShop();
+        if (shopOpen) return;
 
-        // Подсечка левой кнопкой мыши (удочка при этом дёргается)
-        bool pressed;
-#if ENABLE_INPUT_SYSTEM
-        pressed = UnityEngine.InputSystem.Mouse.current != null
-                  && UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame;
-#else
-        pressed = Input.GetMouseButtonDown(0);
-#endif
-        if (pressed) OnCatch();
+        if (!inventoryVisible) UpdateFishing();
+        UpdateInventory();
+        UpdateMap();
     }
 
     private void OnCatch()
     {
         if (gameWon) return;
+
+        if (titleText != null)
+        {
+            titleText.gameObject.SetActive(true);
+        }
 
         bool success = slider.value >= MinHit && slider.value <= MaxHit;
 
@@ -160,8 +176,8 @@ public partial class IrtyshGame : MonoBehaviour
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
         RenderSettings.fogColor = new Color(0.02f, 0.05f, 0.12f);
-        RenderSettings.fogStartDistance = 100f;
-        RenderSettings.fogEndDistance = 500f;
+        RenderSettings.fogStartDistance = 150f;
+        RenderSettings.fogEndDistance = 900f;
     }
 
     private void CreateIceFloor()
@@ -192,46 +208,118 @@ public partial class IrtyshGame : MonoBehaviour
         renderer.sharedMaterial = iceMaterial;
     }
 
-    private static Material CreateIceMaterial()
+    public static Material CreateIceMaterial()
     {
-        // Unlit — вообще без бликов и отражений
-        Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
-        if (shader == null) shader = Shader.Find("Unlit/Texture");
-        if (shader == null) shader = Shader.Find("Unlit/Color");
-
-        if (shader == null)
-        {
-            return CreateMaterial(new Color(0.9f, 0.95f, 1f), 0f, 0f);
-        }
+        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+        if (shader == null) shader = Shader.Find("Standard");
+        if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) return CreateMaterial(new Color(0.9f, 0.95f, 1f), 0f, 0f);
 
         var material = new Material(shader);
-        Color color = new Color(0.9f, 0.95f, 1f);
+        Color color = new Color(0.86f, 0.93f, 1f);
         if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
         if (material.HasProperty("_Color")) material.SetColor("_Color", color);
+        if (material.HasProperty("_Metallic")) material.SetFloat("_Metallic", 0.05f);
+        if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.65f);
+        if (material.HasProperty("_Glossiness")) material.SetFloat("_Glossiness", 0.65f);
 
-        // Если положить фото в Assets/Resources/ice.png — оно станет текстурой льда
-        var texture = Resources.Load<Texture2D>("ice");
+        Texture2D texture = GenerateIceTexture();
         if (texture != null)
         {
-            // Трилинейная фильтрация + анизотропия убирают мерцание при ходьбе
-            texture.wrapMode = TextureWrapMode.Repeat;
-            texture.filterMode = FilterMode.Trilinear;
-            texture.anisoLevel = 9;
-            texture.mipMapBias = 0.5f;
-
             if (material.HasProperty("_BaseMap"))
             {
                 material.SetTexture("_BaseMap", texture);
-                material.SetTextureScale("_BaseMap", new Vector2(20f, 20f));
+                material.SetTextureScale("_BaseMap", new Vector2(30f, 30f));
             }
             if (material.HasProperty("_MainTex"))
             {
                 material.SetTexture("_MainTex", texture);
-                material.SetTextureScale("_MainTex", new Vector2(20f, 20f));
+                material.SetTextureScale("_MainTex", new Vector2(30f, 30f));
             }
         }
 
         return material;
+    }
+
+    // Процедурная текстура льда: неоднородный тон, зерно и трещины
+    private static Texture2D GenerateIceTexture()
+    {
+        const int size = 512;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, true);
+        tex.wrapMode = TextureWrapMode.Repeat;
+        tex.filterMode = FilterMode.Trilinear;
+        tex.anisoLevel = 9;
+        tex.mipMapBias = 0.5f;
+
+        var rnd = new System.Random(4242);
+        var noise = new float[size, size];
+
+        for (int i = 0; i < 46; i++)
+        {
+            float cx = (float)rnd.NextDouble() * size;
+            float cy = (float)rnd.NextDouble() * size;
+            float radius = 36f + (float)rnd.NextDouble() * 110f;
+            float amp = (float)rnd.NextDouble() * 0.45f - 0.22f;
+
+            int minX = Mathf.Max(0, Mathf.FloorToInt(cx - radius));
+            int maxX = Mathf.Min(size - 1, Mathf.CeilToInt(cx + radius));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(cy - radius));
+            int maxY = Mathf.Min(size - 1, Mathf.CeilToInt(cy + radius));
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    float dx = Mathf.Abs(x - cx);
+                    float dy = Mathf.Abs(y - cy);
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (d < radius) noise[x, y] += amp * (1f - d / radius);
+                }
+            }
+        }
+
+        Color deep = new Color(0.6f, 0.76f, 0.9f);
+        Color light = new Color(0.88f, 0.95f, 1f);
+        var pixels = new Color[size * size];
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float grain = (float)(rnd.NextDouble() - 0.5) * 0.035f;
+                float t = Mathf.Clamp01(0.55f + noise[x, y] + grain);
+                pixels[y * size + x] = Color.Lerp(deep, light, t);
+            }
+        }
+
+        // Трещины
+        for (int c = 0; c < 16; c++)
+        {
+            float x = (float)rnd.NextDouble() * size;
+            float y = (float)rnd.NextDouble() * size;
+            float angle = (float)rnd.NextDouble() * Mathf.PI * 2f;
+            int steps = 90 + rnd.Next(160);
+
+            for (int s = 0; s < steps; s++)
+            {
+                angle += ((float)rnd.NextDouble() - 0.5f) * 0.45f;
+                x += Mathf.Cos(angle) * 1.6f;
+                y += Mathf.Sin(angle) * 1.6f;
+
+                int px = (int)x & (size - 1);
+                int py = (int)y & (size - 1);
+                int index = py * size + px;
+                pixels[index] = Color.Lerp(pixels[index], new Color(0.5f, 0.67f, 0.82f), 0.5f);
+
+                int hx = (px + 1) & (size - 1);
+                int hi = py * size + hx;
+                pixels[hi] = Color.Lerp(pixels[hi], new Color(0.97f, 0.99f, 1f), 0.35f);
+            }
+        }
+
+        tex.SetPixels(pixels);
+        tex.Apply(true, false);
+        return tex;
     }
 
     private void CreatePlayer()
@@ -241,6 +329,8 @@ public partial class IrtyshGame : MonoBehaviour
         if (existing != null)
         {
             player = existing.transform;
+            player.position = SpawnPosition;
+            player.rotation = Quaternion.Euler(0f, SpawnYaw, 0f);
             var existingRenderer = existing.GetComponent<MeshRenderer>();
             if (existingRenderer != null)
             {
@@ -252,20 +342,30 @@ public partial class IrtyshGame : MonoBehaviour
                 existingMovement = existing.AddComponent<PlayerMovement>();
             }
             existingMovement.limit = PlayerMovement.DefaultLimit;
+            existingMovement.limitZ = PlayerMovement.DefaultLimitZ;
+            var existingCollider = existing.GetComponent<Collider>();
+            if (existingCollider != null)
+            {
+                existingCollider.enabled = false;
+                Object.Destroy(existingCollider);
+            }
             return;
         }
 
         // Цилиндр-игрок (высота 2, стоит на льду)
         var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         go.name = "Player";
-        go.transform.position = new Vector3(0f, 1f, 2f);
-        go.transform.rotation = Quaternion.identity;
+        go.transform.position = SpawnPosition;
+        go.transform.rotation = Quaternion.Euler(0f, SpawnYaw, 0f);
 
         var renderer = go.GetComponent<MeshRenderer>();
         renderer.sharedMaterial = CreateMaterial(new Color(0.9f, 0.15f, 0.1f), 0f, 0.35f);
 
         var movement = go.AddComponent<PlayerMovement>();
         movement.limit = PlayerMovement.DefaultLimit;
+        movement.limitZ = PlayerMovement.DefaultLimitZ;
+        var ownCollider = go.GetComponent<Collider>();
+        if (ownCollider != null) Object.Destroy(ownCollider);
         player = go.transform;
     }
 
@@ -285,7 +385,7 @@ public partial class IrtyshGame : MonoBehaviour
         cam.transform.localPosition = new Vector3(0f, 0.6f, 0.6f);
         cam.transform.localRotation = Quaternion.identity;
         cam.nearClipPlane = 0.05f;
-        cam.farClipPlane = 600f;
+        cam.farClipPlane = 900f;
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = new Color(0.02f, 0.05f, 0.12f);
 
@@ -312,15 +412,19 @@ public partial class IrtyshGame : MonoBehaviour
         // Заголовок
         titleText = CreateText(canvasGO.transform, "Title", "ЛЁД ИРТЫША", 40, Color.white);
         titleText.fontStyle = FontStyle.Bold;
+        MakeTextReadable(titleText, 2.5f);
         var titleRect = titleText.rectTransform;
         titleRect.anchorMin = new Vector2(0.5f, 1f);
         titleRect.anchorMax = new Vector2(0.5f, 1f);
         titleRect.pivot = new Vector2(0.5f, 1f);
         titleRect.sizeDelta = new Vector2(1000f, 80f);
         titleRect.anchoredPosition = new Vector2(0f, -40f);
+        titleText.gameObject.SetActive(false);
 
         // Счётчик
-        fishText = CreateText(canvasGO.transform, "FishCount", "Рыба: 0/" + TargetFish, 30, new Color(1f, 0.9f, 0.2f));
+        fishText = CreateText(canvasGO.transform, "FishCount", "Рыба: 0/" + TargetFish, 32, new Color(1f, 0.9f, 0.2f));
+        fishText.fontStyle = FontStyle.Bold;
+        MakeTextReadable(fishText, 2f);
         var fishRect = fishText.rectTransform;
         fishRect.anchorMin = new Vector2(1f, 1f);
         fishRect.anchorMax = new Vector2(1f, 1f);
@@ -396,10 +500,15 @@ public partial class IrtyshGame : MonoBehaviour
         slider.transition = Selectable.Transition.None;
         slider.interactable = false;
         slider.navigation = new Navigation { mode = Navigation.Mode.None };
+        sliderGO.SetActive(false);
 
         // Подсказка вместо кнопки
         hintText = CreateText(canvasGO.transform, "Hint", "Нажми ЛКМ, чтобы подсечь", 34, new Color(1f, 0.9f, 0.6f));
         hintText.fontStyle = FontStyle.Bold;
+        hintText.fontSize = 40;
+        var hintOutline = hintText.gameObject.AddComponent<Outline>();
+        hintOutline.effectColor = new Color(0f, 0f, 0f, 0.9f);
+        hintOutline.effectDistance = new Vector2(2.5f, -2.5f);
         var hintRect = hintText.rectTransform;
         hintRect.anchorMin = new Vector2(0.5f, 0.5f);
         hintRect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -410,6 +519,10 @@ public partial class IrtyshGame : MonoBehaviour
         // Статус
         statusText = CreateText(canvasGO.transform, "Status", "", 34, Color.white);
         statusText.fontStyle = FontStyle.Bold;
+        statusText.fontSize = 40;
+        var statusOutline = statusText.gameObject.AddComponent<Outline>();
+        statusOutline.effectColor = new Color(0f, 0f, 0f, 0.9f);
+        statusOutline.effectDistance = new Vector2(2.5f, -2.5f);
         var statusRect = statusText.rectTransform;
         statusRect.anchorMin = new Vector2(0.5f, 0.5f);
         statusRect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -418,8 +531,10 @@ public partial class IrtyshGame : MonoBehaviour
         statusRect.anchoredPosition = new Vector2(0f, -190f);
 
         // Подсказка по управлению
-        var controls = CreateText(canvasGO.transform, "Controls", "WASD — идти   •   ПКМ — смотреть   •   Колесо / Space — поднять камеру", 22, new Color(0.78f, 0.84f, 0.94f, 0.9f));
+        var controls = CreateText(canvasGO.transform, "Controls", "", 23, new Color(0.86f, 0.91f, 0.98f, 0.96f));
         controls.alignment = TextAnchor.MiddleLeft;
+        controls.text = "WASD — ходить   |   Space — прыжок   |   ПКМ — смотреть   |   I — инвентарь   |   F — бур   |   E — лавка   |   M — карта   |   ЛКМ — рыбачить";
+        MakeTextReadable(controls, 1.5f);
         var controlsRect = controls.rectTransform;
         controlsRect.anchorMin = new Vector2(0f, 0f);
         controlsRect.anchorMax = new Vector2(0f, 0f);
@@ -515,6 +630,17 @@ public partial class IrtyshGame : MonoBehaviour
         var image = go.AddComponent<Image>();
         image.color = color;
         return image;
+    }
+
+    // Тёмная обводка — чтобы текст читался на любом фоне.
+    private static void MakeTextReadable(Text text, float distance = 1.8f)
+    {
+        if (text == null) return;
+        if (text.GetComponent<Outline>() != null) return;
+        var outline = text.gameObject.AddComponent<Outline>();
+        outline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+        outline.effectDistance = new Vector2(distance, -distance);
+        outline.useGraphicAlpha = true;
     }
 
     private static Text CreateText(Transform parent, string name, string content, int fontSize, Color color)

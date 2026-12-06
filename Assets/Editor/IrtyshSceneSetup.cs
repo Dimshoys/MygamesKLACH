@@ -72,6 +72,7 @@ public static class IrtyshSceneSetup
         cam.nearClipPlane = 0.05f;
 
         changed |= EnsureComponents(playerGO, cam);
+        changed |= EnsureIceFloor();
 
         if (Object.FindAnyObjectByType<IrtyshGame>() == null)
         {
@@ -89,6 +90,26 @@ public static class IrtyshSceneSetup
         }
     }
 
+    private static bool EnsureIceFloor()
+    {
+        bool changed = false;
+        var ice = GameObject.Find("IceFloor");
+        if (ice == null)
+        {
+            ice = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            ice.name = "IceFloor";
+            ice.transform.position = Vector3.zero;
+            ice.transform.rotation = Quaternion.identity;
+            ice.transform.localScale = new Vector3(200f, 1f, 200f);
+            changed = true;
+        }
+
+        var renderer = ice.GetComponent<MeshRenderer>();
+        if (renderer != null) renderer.sharedMaterial = IrtyshGame.CreateIceMaterial();
+
+        return changed;
+    }
+
     private static bool EnsureComponents(GameObject playerGO, Camera cam)
     {
         bool changed = false;
@@ -102,6 +123,11 @@ public static class IrtyshSceneSetup
         if (!Mathf.Approximately(movement.limit, PlayerMovement.DefaultLimit))
         {
             movement.limit = PlayerMovement.DefaultLimit;
+            changed = true;
+        }
+        if (!Mathf.Approximately(movement.limitZ, PlayerMovement.DefaultLimitZ))
+        {
+            movement.limitZ = PlayerMovement.DefaultLimitZ;
             changed = true;
         }
 
